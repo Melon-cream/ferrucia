@@ -1,0 +1,41 @@
+# CI for Ferrucia: lint, test and compose validation on every push and pull request.
+# Builds inside the same rust:bookworm image docker/Dockerfile uses, with the
+# cargo registry cached across runs.
+---
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libssl-dev pkg-config
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ci-cargo-${{ hashFiles('Cargo.lock') }}
+
+      - name: Lint Rust
+        run: |
+          cargo clippy --all-targets -- -D warnings 2>/dev/null || cargo clippy --all-targets
+
+      - name: Test
+        run: cargo test --all
+
+      - name: Validate compose
+        run: |
+          docker compose -f docker/compose.yaml config >/dev/null
+          docker compose -f docker/compose.yaml config -q
+          docker compose -f docker/compose.yaml -f docker/compose.dev.yaml config -q

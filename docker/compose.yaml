@@ -1,0 +1,42 @@
+services:
+  app:
+    image: ghcr.io/Melon-cream/ferrucia:latest
+    container_name: ferrucia
+    restart: unless-stopped
+    env_file:
+      - path: ../.env
+        required: false
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    environment:
+      - DATABASE_URL=sqlite:///data/ferrucia-client.db?mode=rwc
+      - LOG_DIR=/data/logs
+    volumes:
+      - ferrucia-data:/data
+      - ferrucia-logs:/data/logs
+    expose:
+      - "3000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/up"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    user: "1000:1000"
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    networks:
+      - irc-network
+
+volumes:
+  ferrucia-data:
+    name: ferrucia-data
+  ferrucia-logs:
+    name: ferrucia-logs
+
+networks:
+  irc-network:
+    driver: bridge
+    enable_ipv6: false

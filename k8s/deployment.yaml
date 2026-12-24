@@ -1,0 +1,128 @@
+# Kubernetes manifests for ferrucia (spec §14.5).
+# IRC connections are stateful: replicas is 1 and the strategy is Recreate.
+# Apply in order: deployment, service, ingress.
+# Secrets (ferrucia-secrets: token, vapid-public-key, vapid-private-key)
+# are created outside of git.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ferrucia
+  labels:
+    app: ferrucia
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ferrucia
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: ferrucia
+    spec:
+      containers:
+        - name: app
+          image: ferrucia:latest
+          ports:
+            - containerPort: 3000
+          env:
+            - name: APP_ENV
+              value: "production"
+            - name: APP_DEBUG
+              value: "false"
+            - name: TRUST_PROXY
+              value: "true"
+            - name: TRUSTED_HOSTS
+              value: ""
+            - name: IRC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: ferrucia-secrets
+                  key: token
+            - name: VAPID_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ferrucia-secrets
+                  key: vapid-public-key
+            - name: VAPID_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ferrucia-secrets
+                  key: vapid-private-key
+            - name: DATABASE_URL
+              value: "sqlite:/data/ferrucia-client.db?mode=rwc"
+            - name: LOG_DIR
+              value: "/data/logs"
+          readinessProbe:
+            httpGet:
+              path: /up
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /up
+              port: 3000
+            initialDelaySeconds: 15
+            periodSeconds: 30
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: ferrucia-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ferrucia
+spec:
+  selector:
+    app: ferrucia
+  ports:
+    - port: 3000
+      targetPort: 3000
+  type: ClusterIP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ferrucia
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - irc.example.com
+      secretName: ferrucia-tls
+  rules:
+    - host: irc.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ferrucia
+                port:
+                  number: 3000

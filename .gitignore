@@ -1,0 +1,59 @@
+# Rust
+/target/
+Cargo.lock.orig
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Frontend build artifacts
+public/build/
+node_modules/
+
+# Runtime data
+storage/
+/data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+logs/
+
+# Internal documents (requirements/spec/adr/acceptance)
+.docs/
+
+# Task planning (working-tree only, never committed)
+.planning/
+
+# Local host deployment override (not committed)
+docker/compose.local.yaml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# ignore .env.example: このホストの pre-commit lint が .env* を保護対象にしているため、
+# git 管理外のローカルテンプレートとして運用する (キー一覧は docs で管理)
+/.env.example
+
+# Temporary scaffold source (merged into root; delete when user present)
+/.scaffold/
+
+# --- from Laravel Rust scaffold .gitignore ---
+*.log
+.env.backup
+.env.production
+/.cargo/config.local.toml
+/.codex
+/.cursor/
+/.idea
+/.nova
+/.vite
+/.vscode
+/.zed
+/bootstrap/ssr
+/node_modules
+/public/build
+/public/hot
+/storage/framework/sessions/
+/target

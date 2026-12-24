@@ -1,0 +1,27 @@
+# 開発用オーバーライド: ローカル IRC サーバー (Ergo) を追加する。
+# 本番デプロイでは docker/compose.yaml 単体を使い、このファイルは置かない。
+services:
+  app:
+    environment:
+      # local / testing 以外の環境では framework の TrustHosts (APP_URL 外の
+      # Host を 400) が有効になるため、開発オーバーライドは local を使う
+      APP_ENV: local
+
+  ergo:
+    image: ergochat/ergo:latest
+    container_name: irc-test-server
+    restart: unless-stopped
+    ports:
+      # ローカルのシーダースクリプト (テストデータ投入用) からのみ利用
+      - "127.0.0.1:6667:6667"
+    volumes:
+      - irc-ergo-data:/ircd
+    networks:
+      irc-network:
+        # container_name を使うとサービス名の DNS alias が自動登録されない
+        # ことがあるため、アプリが接続する `ergo` を明示する
+        aliases:
+          - ergo
+
+volumes:
+  irc-ergo-data:

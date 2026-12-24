@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+        <title>{{ app_name }}</title>
+        <link rel="icon" href="{{ asset_favicon_ico }}" sizes="any">
+        <link rel="icon" href="{{ asset_favicon_svg }}" type="image/svg+xml">
+        <link rel="stylesheet" href="{{ asset_css }}">
+    </head>
+    <body>
+        <header class="topbar">
+            <button id="menu-toggle" class="menu-toggle icon-button" type="button" aria-label="Toggle channels" aria-pressed="false" title="Toggle channels">
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 3h12M2 8h12M2 13h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
+            <h1 class="brand" aria-label="{{ app_name }}"><img class="brand-mark" src="{{ asset_favicon_svg }}" alt="" width="20" height="20"></h1>
+            <div class="topbar-actions">
+                <button id="search-toggle" class="ghost icon-button" type="button" aria-label="Search messages" aria-pressed="false" title="Search messages (Ctrl+Shift+L)">
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.4 10.4 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                </button>
+                <button id="all-log-toggle" class="ghost icon-button" type="button" aria-label="All channels" aria-pressed="false" title="All channels">
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                        <path d="M2.2 4h4.4M2.2 8h11.6M2.2 12h8.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                    </svg>
+                </button>
+                <button id="members-toggle" class="ghost icon-button" type="button" aria-label="Channel members" aria-pressed="false" title="Channel members">
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="6" cy="5.5" r="2.3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M1.8 13c.5-2.3 2.2-3.5 4.2-3.5s3.7 1.2 4.2 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M10.6 4.2a2 2 0 0 1 0 3.6M11.6 10c1.3.4 2.2 1.4 2.6 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                </button>
+                <button id="info-toggle" class="ghost icon-button info-toggle" type="button" aria-label="Queue" aria-pressed="false" title="Queue">
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 7.2v3.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="4.9" r="0.9" fill="currentColor"/></svg>
+                    <span id="info-badge" class="info-badge" hidden>0</span>
+                </button>
+                <button id="settings-toggle" class="ghost icon-button" type="button" aria-label="Settings" aria-pressed="false" title="Settings">
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                        <circle cx="8" cy="8" r="2.1" fill="none" stroke="currentColor" stroke-width="1.5"/>
+                        <path d="M8 1.4l.9 1.6 1.8-.6.6 1.8 1.6.9-1 1.6 1 1.6-1.6.9-.6 1.8-1.8-.6-.9 1.6-.9-1.6-1.8.6-.6-1.8-1.6-.9 1-1.6-1-1.6 1.6-.9.6-1.8 1.8.6z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+                    </svg>
+                </button>
+                <button id="channel-menu-toggle" class="ghost icon-button" type="button" aria-label="Channel options" aria-haspopup="true" aria-expanded="false" aria-pressed="false" title="Channel options" disabled>
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="3" cy="8" r="1.4" fill="currentColor"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><circle cx="13" cy="8" r="1.4" fill="currentColor"/></svg>
+                </button>
+            </div>
+            <div id="info-popover" class="search-popover topbar-popover" role="dialog" aria-label="Queue" hidden>
+                <div class="search-popover-header">
+                    <h2 class="popover-title">Queue</h2>
+                    <button id="info-close" type="button" class="ghost icon-button" aria-label="Close queue" title="Close queue">
+                        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                    </button>
+                </div>
+                <p id="flood-summary" class="muted">idle</p>
+                <ul id="flood-items" class="list queue-list"></ul>
+            </div>
+            <div id="channel-menu" class="search-popover topbar-popover channel-menu" role="menu" aria-label="Channel options" hidden>
+                <h2 id="channel-menu-title" class="popover-title"></h2>
+                <ul id="channel-menu-items" class="list menu-list"></ul>
+            </div>
+            <div id="search-popover" class="search-popover" role="dialog" aria-label="Search messages" hidden>
+                <div class="search-popover-header">
+                    <form id="search-form" class="search-form row">
+                        <input name="q" placeholder="Search messages" autocomplete="off" spellcheck="false" required>
+                        <button type="submit">Find</button>
+                    </form>
+                    <button id="search-close" type="button" class="ghost icon-button" aria-label="Close search" title="Close search">
+                        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                    </button>
+                </div>
+                <p id="search-status" class="muted"></p>
+                <ul id="search-results" class="search-results"></ul>
+            </div>
+        </header>
+
+        <main class="layout">
+            <aside id="sidebar" class="sidebar">
+                <section class="panel">
+                    <button id="mentions-open" type="button" class="ghost mentions-open">
+                        Mentions<span id="mention-count" class="badge highlight" hidden></span>
+                    </button>
+                </section>
+
+                <section class="panel">
+                    <h2>Networks</h2>
+                    <ul id="network-list" class="list"></ul>
+                    <details class="fold">
+                        <summary class="fold-toggle add-network-toggle" title="Add network" aria-label="Add network">
+                            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                        </summary>
+                        <form id="network-form" class="stack">
+                            <input name="name" placeholder="name" required>
+                            <input name="server_host" placeholder="irc.example.net" required>
+                            <div class="row">
+                                <input name="server_port" type="number" value="6697" min="1" max="65535">
+                                <select name="encoding">
+                                    <option value="utf-8">utf-8</option>
+                                    <option value="iso-2022-jp">iso-2022-jp</option>
+                                </select>
+                            </div>
+                            <input name="nickname" placeholder="nickname" required>
+                            <label class="check"><input name="use_tls" type="checkbox" checked> TLS</label>
+                            <button type="submit">Save network</button>
+                        </form>
+                    </details>
+                </section>
+
+                <section class="panel">
+                    <h2>Channels</h2>
+                    <ul id="channel-list" class="list"></ul>
+                    <details class="fold">
+                        <summary class="fold-toggle add-network-toggle" title="Join a channel" aria-label="Join a channel">
+                            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                        </summary>
+                        <form id="join-form" class="stack">
+                            <input name="channel" placeholder="#channel" required>
+                            <button type="submit">Join channel</button>
+                        </form>
+                    </details>
+                </section>
+            </aside>
+
+            <section id="conversation" class="conversation">
+                <section id="mentions-view" class="main-page" hidden aria-labelledby="mentions-view-title">
+                    <header class="settings-header">
+                        <h2 id="mentions-view-title">Mentions</h2>
+                    </header>
+                    <ul id="mention-list" class="list mention-list"></ul>
+                </section>
+                <section id="network-view" class="main-page" hidden aria-labelledby="network-view-title">
+                    <header class="settings-header">
+                        <h2 id="network-view-title">Network</h2>
+                    </header>
+                    <div id="network-log-list" class="all-log-list network-log-list"></div>
+                </section>
+                <div class="log-wrap">
+                    <div id="log-pane" class="log-pane" aria-live="polite"></div>
+                    <span id="copy-mode-badge" class="copy-mode-badge" hidden>copy mode</span>
+                    <div id="jump-latest" class="jump-latest" hidden>
+                        <button type="button" aria-label="Jump to latest messages">&#8595;</button>
+                    </div>
+                </div>
+                <form id="send-form" class="composer">
+                    <textarea id="message-input" rows="2" placeholder="Message (// for literal slash)"></textarea>
+                    <div class="composer-actions">
+                        <button type="submit">Send</button>
+                    </div>
+                </form>
+                <p id="send-error" class="error-text"></p>
+                <section id="all-log-pane" class="all-log-pane" hidden>
+                    <div id="all-log-resizer" class="all-log-resizer" role="separator" aria-orientation="horizontal" aria-label="Resize all channels pane"></div>
+                    <header class="all-log-header">
+                        <h2>All channels</h2>
+                    </header>
+                    <div id="all-log-list" class="all-log-list"></div>
+                </section>
+            </section>
+        </main>
+
+        <section id="settings-view" class="settings-view" hidden>
+            <header class="settings-header">
+                <h2>Settings</h2>
+                <button id="settings-close" type="button" class="ghost">Back</button>
+            </header>
+            <section class="panel token-panel" id="token-panel">
+                <h2>API token</h2>
+                <div id="token-form-wrap" class="stack">
+                    <label for="token-input">Token</label>
+                    <input id="token-input" type="password" autocomplete="off" spellcheck="false">
+                    <label class="check" for="token-save">
+                        <input id="token-save" type="checkbox"> Save token on this device
+                    </label>
+                    <p class="hint">Saved tokens stay in this browser's localStorage and connect automatically.</p>
+                    <div class="login-actions">
+                        <button id="login-submit" type="button">Connect</button>
+                        <span id="login-error" class="error-text"></span>
+                    </div>
+                </div>
+                <div id="token-saved-wrap" class="stack" hidden>
+                    <p class="muted">Token is saved on this device and connects automatically.</p>
+                    <div class="row">
+                        <button id="token-change" type="button" class="ghost">Change token</button>
+                        <button id="token-forget" type="button" class="ghost">Forget token</button>
+                    </div>
+                </div>
+            </section>
+
+            <p id="settings-locked" class="muted" hidden>Enter an API token above to load the other settings.</p>
+
+            <div id="settings-grid" class="settings-grid" hidden>
+                <section class="panel">
+                    <h2>Copy</h2>
+                    <label class="check">
+                        <input id="copy-timestamp-toggle" type="checkbox" checked> Include timestamp in Alt+drag copy
+                    </label>
+                    <p class="hint">Format: [HH:MM:SS] &lt;nick&gt; text</p>
+                </section>
+
+                <section class="panel">
+                    <h2>Theme</h2>
+                    <div id="theme-options" class="row" role="group" aria-label="Theme">
+                        <button id="theme-auto" type="button" class="ghost" aria-pressed="true">Auto</button>
+                        <button id="theme-dark" type="button" class="ghost" aria-pressed="false">Dark</button>
+                        <button id="theme-light" type="button" class="ghost" aria-pressed="false">Light</button>
+                    </div>
+                    <p class="hint">Auto follows the system light/dark preference.</p>
+                </section>
+
+                <section class="panel">
+                    <h2>Notifications</h2>
+                    <p id="push-status" class="muted">Checking...</p>
+                    <div id="push-actions" class="row">
+                        <button id="push-enable" type="button" hidden>Enable</button>
+                        <button id="push-disable" type="button" class="ghost" hidden>Disable</button>
+                        <button id="push-test" type="button" class="ghost" hidden>Send test</button>
+                    </div>
+                    <p id="push-error" class="error-text" hidden></p>
+                </section>
+
+                <section class="panel">
+                    <h2>Highlight words</h2>
+                    <ul id="highlight-list" class="list"></ul>
+                    <form id="highlight-form" class="stack">
+                        <div class="row">
+                            <input name="word" placeholder="word or pattern" required>
+                            <button type="submit">Add</button>
+                        </div>
+                        <label class="check"><input name="is_regex" type="checkbox"> regex</label>
+                    </form>
+                </section>
+
+                <section class="panel">
+                    <h2>Snippets</h2>
+                    <ul id="snippet-list" class="list"></ul>
+                    <details class="fold">
+                        <summary class="fold-toggle">Add snippet</summary>
+                        <form id="snippet-form" class="stack">
+                            <input name="name" placeholder="name" required>
+                            <textarea name="content" rows="2" placeholder="content" required></textarea>
+                            <button type="submit">Save snippet</button>
+                        </form>
+                    </details>
+                    <p class="hint">Ctrl+K opens the snippet palette</p>
+                </section>
+            </div>
+        </section>
+
+        <aside id="members-view" class="members-view" hidden aria-label="Channel members">
+            <header class="settings-header">
+                <h2>Members</h2>
+                <button id="members-close" type="button" class="ghost">Close</button>
+            </header>
+            <p id="members-channel" class="muted"></p>
+            <ul id="members-list" class="members-list"></ul>
+        </aside>
+
+        <div id="paste-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="paste-modal-title">
+            <div class="modal-panel">
+                <h2 id="paste-modal-title">Send pasted lines</h2>
+                <p id="paste-summary" class="muted"></p>
+                <textarea id="paste-preview" class="modal-preview paste-editor" rows="8" spellcheck="false" aria-label="Lines to send"></textarea>
+                <p id="paste-split-note" class="muted"></p>
+                <p id="paste-flood-note" class="muted"></p>
+                <div class="modal-actions">
+                    <button id="paste-send" type="button">Send PRIVMSG</button>
+                    <button id="paste-notice" type="button" class="ghost">Send NOTICE</button>
+                    <button id="paste-cancel" type="button" class="ghost">Cancel</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="copy-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="copy-modal-title">
+            <div class="modal-panel">
+                <h2 id="copy-modal-title">Copy manually</h2>
+                <p class="muted">Clipboard access is unavailable. Select the text below and copy it.</p>
+                <textarea id="copy-fallback" class="modal-preview" rows="6" readonly></textarea>
+                <div class="modal-actions">
+                    <button id="copy-close" type="button" class="ghost">Close</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="snippet-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="snippet-modal-title">
+            <div class="modal-panel">
+                <h2 id="snippet-modal-title">Snippet palette</h2>
+                <p class="muted">Pick a snippet to send in the active channel.</p>
+                <ul id="snippet-palette" class="list"></ul>
+                <div class="modal-actions">
+                    <button id="snippet-palette-close" type="button" class="ghost">Close</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+        <script src="{{ asset_js }}" data-service-worker="{{ asset_service_worker }}"></script>
+    </body>
+</html>
