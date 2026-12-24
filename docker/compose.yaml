@@ -1,6 +1,6 @@
 services:
   app:
-    image: ghcr.io/Melon-cream/ferrucia:latest
+    image: ghcr.io/melon-cream/ferrucia:latest
     container_name: ferrucia
     restart: unless-stopped
     env_file:
