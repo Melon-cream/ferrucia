@@ -1,0 +1,28 @@
+# Changelog
+
+## [0.1.0] - 2026-12-24
+
+### Added
+
+- Self-hosted web IRC client in a single Rust process, built on Laravel for Rust 0.4.
+  The server keeps one connection to each IRC network and the browser talks to it over
+  an Axum WebSocket; the UI is one MiniJinja view with vanilla JavaScript, HTML and CSS
+  (no Node.js, npm, Inertia, React or Vite)
+- Channels and network feeds: every message of a network is streamed live, All channels
+  and network feeds list oldest first, and notices are shown as `-nick-` like the text log
+- Mentions view collecting lines addressed to your nick and to configured highlight
+  words, plus desktop notifications through Web Push (VAPID keys are generated on first
+  start)
+- Text logs written per `<network>/<channel>/<YYYY>/<YYYY-MM>.log` with a configurable
+  path template, and `log:import` to bring in existing text logs, including
+  The Lounge monthly layout; importing never sends anything and creates missing
+  channels as joined
+- Full-text search over imported and live messages (SQLite FTS5 trigram index), a
+  lightweight fuzzy mode for short queries, and older channel history loaded on scroll
+- Token authentication: the token is generated once by `token:generate`, stored only as
+  a SHA-256 hash, and rotated with `token:rotate`; `APP_KEY` and VAPID keys are
+  generated on first start and kept in files with mode 0600
+- Flood control with a send queue, multi-line paste confirmation, snippets palette,
+  UTF-8 and ISO-2022-JP decoding, and a responsive layout for phone and desktop
+- Docker Compose setup (`docker/compose.yaml`) and GitHub Actions workflows: CI, a
+  changelog-driven GitHub release, and GHCR image publishing on version tags
