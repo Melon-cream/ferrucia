@@ -24,6 +24,7 @@ pub struct PushService {
     config: PushConfig,
     keys: Option<Arc<VapidKeys>>,
     vapid_error: Option<String>,
+    base_path: String,
 }
 
 impl PushService {
@@ -37,7 +38,14 @@ impl PushService {
             config,
             keys,
             vapid_error,
+            base_path: String::new(),
         }
+    }
+
+    /// Prefixes notification URLs, so the service worker opens the page under the proxy path.
+    pub fn with_base_path(mut self, base_path: String) -> Self {
+        self.base_path = base_path;
+        self
     }
 
     pub fn enabled(&self) -> bool {
@@ -88,6 +96,17 @@ impl PushService {
         }
     }
 
+    /// `url` is an app path such as `/channels/3`; the payload carries it under the base path.
+    pub fn notification_payload(&self, title: &str, body: &str, url: &str) -> serde_json::Value {
+        serde_json::json!({
+            "title": title,
+            "body": body,
+            "data": { "url": format!("{}{url}", self.base_path) },
+            "tag": format!("irc-{url}"),
+            "requireInteraction": false,
+        })
+    }
+
     /// Sends the payload to every subscription. Returns (sent, removed) counts.
     pub async fn send_to_all(&self, title: &str, body: &str, url: &str) -> (usize, usize) {
         let Some(keys) = &self.keys else {
@@ -99,14 +118,7 @@ impl PushService {
             Err(_) => return (0, 0),
         };
 
-        let payload = serde_json::json!({
-            "title": title,
-            "body": body,
-            "data": { "url": url },
-            "tag": format!("irc-{url}"),
-            "requireInteraction": false,
-        });
-        let payload_text = payload.to_string();
+        let payload_text = self.notification_payload(title, body, url).to_string();
 
         let mut sent = 0usize;
         let mut removed = 0usize;

@@ -1,7 +1,13 @@
 const scriptTag = document.querySelector('script[src*="app.js"]');
 const scriptUrl = scriptTag ? new URL(scriptTag.src, window.location.href) : null;
 const assetVersion = scriptUrl ? scriptUrl.searchParams.get("v") : null;
-const serviceWorkerUrl = (scriptTag && scriptTag.dataset.serviceWorker) || "/service-worker.js";
+// The path a reverse proxy serves the app under ("" at the root); app paths below are unprefixed.
+const basePath = (scriptTag && scriptTag.dataset.basePath) || "";
+const serviceWorkerUrl = (scriptTag && scriptTag.dataset.serviceWorker) || `${basePath}/service-worker.js`;
+
+function appPathOf(pathname) {
+    return basePath && pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : pathname;
+}
 
 const state = {
     token: localStorage.getItem("irc_token") || "",
@@ -211,7 +217,7 @@ async function api(path, options = {}) {
     );
     if (state.token) headers.Authorization = `Bearer ${state.token}`;
 
-    const response = await fetch(path, Object.assign({}, options, { headers }));
+    const response = await fetch(basePath + path, Object.assign({}, options, { headers }));
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
         const error = new Error(payload && payload.error ? payload.error.message : `request failed (${response.status})`);
@@ -1033,7 +1039,7 @@ async function leaveChannel(channel) {
 }
 
 async function selectChannelFromLocation() {
-    const match = window.location.pathname.match(/^\/channels\/(\d+)/);
+    const match = appPathOf(window.location.pathname).match(/^\/channels\/(\d+)/);
     if (!match) return false;
     const channelId = Number(match[1]);
     const known = state.channels.some((channel) => channel.id === channelId);
@@ -1196,7 +1202,7 @@ function connectSocket() {
     if (!state.token) return;
 
     const scheme = window.location.protocol === "https:" ? "wss" : "ws";
-    const socket = new WebSocket(`${scheme}://${window.location.host}/ws`);
+    const socket = new WebSocket(`${scheme}://${window.location.host}${basePath}/ws`);
     state.socket = socket;
 
     socket.addEventListener("open", () => {
@@ -2422,7 +2428,7 @@ async function setExcludedFromAllLog(channel, excluded) {
 }
 
 async function copyChannelLink(channel) {
-    const link = `${window.location.origin}/channels/${channel.id}`;
+    const link = `${window.location.origin}${basePath}/channels/${channel.id}`;
     try {
         await navigator.clipboard.writeText(link);
         showToast("Copied channel link");

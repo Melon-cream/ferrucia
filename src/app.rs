@@ -7,6 +7,7 @@ use laravel::{Application, errors};
 use serde_json::json;
 
 use crate::assets::AssetVersion;
+use crate::config::base_path::BasePathConfig;
 use crate::config::irc::IrcConfig;
 use crate::config::push::PushConfig;
 use crate::config::trust::TrustConfig;
@@ -40,6 +41,13 @@ pub fn configure_for_run(env: &laravel::config::Env) -> Result<ApplicationBuilde
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
+        .with_config(|config, env| {
+            // The framework default is "Laravel". Use the application's own name unless the
+            // environment provides one explicitly.
+            if env.get::<String>("APP_NAME").is_none() {
+                config.app.name = "Ferrucia".to_owned();
+            }
+        })
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))
         .with_services(|app| {
@@ -53,17 +61,21 @@ pub fn configure() -> ApplicationBuilder {
             });
             app.singleton(async |app| {
                 let config = app.config().section::<PushConfig>().clone();
-                Ok(PushService::new(config))
+                let base_path = app.config().section::<BasePathConfig>().base_path();
+                Ok(PushService::new(config).with_base_path(base_path))
             });
             app.singleton(async |_app| Ok(PluginRegistry::new()));
         })
         .with_views(|views, config| {
             let version = AssetVersion::compute(&config.app.base_path);
-            views.share("asset_css", version.url("/style.css"));
-            views.share("asset_js", version.url("/app.js"));
-            views.share("asset_service_worker", version.url("/service-worker.js"));
-            views.share("asset_favicon_svg", version.url("/favicon.svg"));
-            views.share("asset_favicon_ico", version.url("/favicon.ico"));
+            let base = config.section::<BasePathConfig>().base_path();
+            let url = |path: &str| format!("{base}{}", version.url(path));
+            views.share("asset_css", url("/style.css"));
+            views.share("asset_js", url("/app.js"));
+            views.share("asset_service_worker", url("/service-worker.js"));
+            views.share("asset_favicon_svg", url("/favicon.svg"));
+            views.share("asset_favicon_ico", url("/favicon.ico"));
+            views.share("base_path", base.clone());
         })
         .with_routing(|routing, _| {
             routing

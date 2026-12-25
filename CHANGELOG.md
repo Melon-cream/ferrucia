@@ -1,5 +1,20 @@
 # Changelog
 
+<<<<<<< ours
+## [0.1.2] - 2026-12-25
+
+### Added
+
+- Serving under a reverse proxy path prefix with `APP_PATH_PREFIX` (for example
+  `APP_PATH_PREFIX=/ferrucia` behind `handle_path`/`strip_prefix`). Assets, API
+  calls, the WebSocket and Web Push links follow the prefix; when the variable is
+  unset the application keeps serving at the root
+
+### Fixed
+
+- The application name defaults to Ferrucia when `APP_NAME` is not set, instead of
+  the framework default
+
 ## [0.1.1] - 2026-12-25
 
 ### Added
@@ -15,6 +30,8 @@
 - The web client page is sent with `Cache-Control: no-cache` so browser tabs
   pick up a new deployment immediately instead of showing a stale title
 
+=======
+>>>>>>> theirs
 ## [0.1.0] - 2026-12-24
 
 ### Added

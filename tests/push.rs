@@ -1,5 +1,6 @@
 use app::push::vapid::{VapidKeys, audience_of};
 use app::push::webpush;
+use app::services::push_service::PushService;
 use laravel::testing::prelude::*;
 
 fn push_config(public: &str, private: &str) -> app::config::push::PushConfig {
@@ -23,6 +24,20 @@ fn vapid_keys_generate_and_sign_a_jwt() {
     assert_eq!(parts.len(), 3);
     // ES256 fixed-length signature is 64 bytes -> 86 base64url chars (no padding).
     assert_eq!(parts[2].len(), 86);
+}
+
+#[test]
+fn notification_urls_carry_the_base_path() {
+    let (public, private) = VapidKeys::generate().expect("generated");
+
+    let plain = PushService::new(push_config(&public, &private));
+    let payload = plain.notification_payload("title", "body", "/channels/3");
+    assert_eq!(payload["data"]["url"], "/channels/3");
+    assert_eq!(payload["tag"], "irc-/channels/3");
+
+    let proxied = PushService::new(push_config(&public, &private)).with_base_path("/ferrucia".to_owned());
+    assert_eq!(proxied.notification_payload("title", "body", "/channels/3")["data"]["url"], "/ferrucia/channels/3");
+    assert_eq!(proxied.notification_payload("title", "body", "/")["data"]["url"], "/ferrucia/");
 }
 
 #[test]
