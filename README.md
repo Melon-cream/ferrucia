@@ -28,7 +28,7 @@ Docker と k8sを前提とする。
 ### Docker を利用する場合
 
 ```sh
-git clone https://github.com/Melon-cream/ferrucia.git ferrucia && cd ferrucia
+git clone https://github.com/melon-cream/ferrucia.git ferrucia && cd ferrucia
 docker compose -f docker/compose.yaml run --rm app ferrucia token:generate          # ログイン用のトークン
 docker compose -f docker/compose.yaml up -d
 ```

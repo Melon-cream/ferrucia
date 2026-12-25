@@ -1094,6 +1094,14 @@ button.ghost[aria-pressed="true"] {
     gap: 8px;
 }
 
+.modal-panel.network-edit {
+    width: min(420px, 100%);
+}
+
+.network-edit .row > * {
+    min-width: 0;
+}
+
 .message.copy-selected {
     background: rgba(var(--accent-rgb), 0.18);
     outline: 1px solid var(--accent);

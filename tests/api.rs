@@ -167,10 +167,18 @@ async fn the_web_client_page_renders(app: Application) {
 }
 
 #[laravel::test]
+async fn the_web_client_page_is_revalidated_on_every_load(app: Application) {
+    app.get("/").await.assert_ok().assert_header("cache-control", "no-cache");
+}
+
+#[laravel::test]
 async fn public_assets_stay_available_with_and_without_a_version(app: Application) {
     for path in ["/style.css", "/app.js", "/service-worker.js", "/favicon.svg", "/favicon.ico"] {
-        app.get(path).await.assert_ok();
-        app.get(&format!("{path}?v=00000000")).await.assert_ok();
+        let plain = app.get(path).await;
+        plain.assert_ok();
+        let versioned = app.get(&format!("{path}?v=00000000")).await;
+        versioned.assert_ok();
+        assert_ne!(versioned.header("cache-control"), Some("no-cache"), "{path} keeps its own caching");
     }
 }
 

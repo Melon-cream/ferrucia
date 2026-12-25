@@ -8,6 +8,8 @@ const state = {
     tokenSaved: Boolean(localStorage.getItem("irc_token") || ""),
     networks: [],
     networkStatus: new Map(),
+    networkEditId: null,
+    networkDrafts: new Map(),
     socketStatus: "offline",
     channels: [],
     activeChannelId: null,
@@ -111,6 +113,10 @@ const els = {
     pushTest: document.getElementById("push-test"),
     pushError: document.getElementById("push-error"),
     pasteModal: document.getElementById("paste-modal"),
+    networkModal: document.getElementById("network-modal"),
+    networkEditForm: document.getElementById("network-edit-form"),
+    networkEditClear: document.getElementById("network-edit-clear"),
+    networkEditCancel: document.getElementById("network-edit-cancel"),
     pasteSummary: document.getElementById("paste-summary"),
     pastePreview: document.getElementById("paste-preview"),
     pasteSplitNote: document.getElementById("paste-split-note"),
@@ -469,6 +475,11 @@ const DISCONNECT_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hi
     + '<path d="M2.5 2.5l11 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'
     + '</svg>';
 
+const EDIT_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">'
+    + '<path d="M3 13l.7-2.8 7.1-7.1a1.3 1.3 0 0 1 1.9 0l.2.2a1.3 1.3 0 0 1 0 1.9l-7.1 7.1L3 13z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>'
+    + '<path d="M9.6 4.3l2.1 2.1" fill="none" stroke="currentColor" stroke-width="1.4"/>'
+    + '</svg>';
+
 function renderNetworks() {
     els.networkList.textContent = "";
     for (const network of state.networks) {
@@ -523,7 +534,16 @@ function renderNetworks() {
                 showSendError(sendErrorText(error));
             }
         });
-        item.append(label, badge, connect);
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "ghost icon-button network-action";
+        edit.dataset.editNetwork = String(network.id);
+        edit.title = "Edit network";
+        edit.setAttribute("aria-label", `Edit ${network.name}`);
+        edit.innerHTML = EDIT_ICON;
+        edit.addEventListener("click", () => openNetworkEditor(network));
+
+        item.append(label, badge, edit, connect);
         els.networkList.append(item);
     }
 }
@@ -1324,12 +1344,141 @@ els.networkForm.addEventListener("submit", async (event) => {
         encoding: data.get("encoding"),
         nickname: data.get("nickname"),
     };
+    const password = data.get("password");
+    if (password) body.password = password;
     try {
         await api("/api/networks", { method: "POST", body: JSON.stringify(body) });
         els.networkForm.reset();
         await refreshNetworks();
     } catch (error) {
         showSendError(sendErrorText(error));
+    }
+});
+
+// Cancel keeps the typed values per network (memory only), so reopening the editor restores them.
+function networkEditorValues(network) {
+    return {
+        name: network.name || "",
+        server_host: network.server_host || "",
+        server_port: String(network.server_port || 6697),
+        encoding: network.encoding || "utf-8",
+        nickname: network.nickname || "",
+        use_tls: Boolean(network.use_tls),
+        password: "",
+        clear_password: false,
+    };
+}
+
+function readNetworkEditor() {
+    const fields = els.networkEditForm.elements;
+    return {
+        name: fields.name.value,
+        server_host: fields.server_host.value,
+        server_port: fields.server_port.value,
+        encoding: fields.encoding.value,
+        nickname: fields.nickname.value,
+        use_tls: fields.use_tls.checked,
+        password: fields.password.value,
+        clear_password: fields.clear_password.checked,
+    };
+}
+
+function syncPasswordClear() {
+    const fields = els.networkEditForm.elements;
+    fields.password.disabled = fields.clear_password.checked;
+    if (fields.clear_password.checked) fields.password.value = "";
+}
+
+function openNetworkEditor(network) {
+    const fields = els.networkEditForm.elements;
+    const values = state.networkDrafts.get(network.id) || networkEditorValues(network);
+    const hasPassword = Boolean(network.has_password);
+    state.networkEditId = network.id;
+
+    fields.name.value = values.name;
+    fields.server_host.value = values.server_host;
+    fields.server_port.value = values.server_port;
+    fields.encoding.value = values.encoding;
+    fields.nickname.value = values.nickname;
+    fields.use_tls.checked = values.use_tls;
+    fields.password.value = values.password;
+    fields.password.placeholder = hasPassword ? "unchanged" : "server password";
+    fields.clear_password.checked = hasPassword && values.clear_password;
+    els.networkEditClear.hidden = !hasPassword;
+    syncPasswordClear();
+
+    els.networkModal.hidden = false;
+    fields.name.focus();
+}
+
+function closeNetworkEditor({ keepDraft }) {
+    const id = state.networkEditId;
+    if (id == null) return;
+    if (keepDraft) {
+        state.networkDrafts.set(id, readNetworkEditor());
+    } else {
+        state.networkDrafts.delete(id);
+    }
+    state.networkEditId = null;
+    els.networkModal.hidden = true;
+    els.networkEditForm.elements.password.value = "";
+    const button = els.networkList.querySelector(`[data-edit-network="${id}"]`);
+    if (button) button.focus();
+}
+
+els.networkEditForm.elements.clear_password.addEventListener("change", syncPasswordClear);
+els.networkEditCancel.addEventListener("click", () => closeNetworkEditor({ keepDraft: true }));
+els.networkModal.addEventListener("click", (event) => {
+    if (event.target === els.networkModal) closeNetworkEditor({ keepDraft: true });
+});
+
+els.networkEditForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const id = state.networkEditId;
+    if (id == null) return;
+    const values = readNetworkEditor();
+    const body = {
+        name: values.name,
+        server_host: values.server_host,
+        server_port: Number(values.server_port) || 6697,
+        encoding: values.encoding,
+        nickname: values.nickname,
+        use_tls: values.use_tls,
+    };
+    if (values.clear_password) {
+        body.password = null;
+    } else if (values.password !== "") {
+        body.password = values.password;
+    }
+    try {
+        await api(`/api/networks/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+        await refreshNetworks();
+        closeNetworkEditor({ keepDraft: false });
+    } catch (error) {
+        showSendError(sendErrorText(error));
+    }
+});
+
+els.networkModal.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeNetworkEditor({ keepDraft: true });
+        return;
+    }
+    if (event.key !== "Tab") return;
+
+    const focusable = Array.from(els.networkModal.querySelectorAll("input, select, button"))
+        .filter((node) => !node.disabled && node.offsetParent !== null);
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
     }
 });
 

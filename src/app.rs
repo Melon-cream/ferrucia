@@ -73,7 +73,7 @@ pub fn configure() -> ApplicationBuilder {
                 .health("/up");
         })
         .with_middleware(|middleware, config| {
-            middleware.replace(TrimStrings::except(["content"]));
+            middleware.replace(TrimStrings::except(["content", "password", "sasl_password"]));
             middleware.replace(ConvertEmptyStringsToNull::except(["content"]));
 
             let trust = config.section::<TrustConfig>();

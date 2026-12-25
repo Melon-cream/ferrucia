@@ -10,6 +10,7 @@ use crate::irc::codec::{self, EncodingName};
 use crate::irc::flood::{self, FloodConfig, FloodQueue, QueuedMessage};
 use crate::irc::members::{self, ChannelMember, MemberStore};
 use crate::irc::protocol::{self, Command, IrcMessage, strip_line_breaks};
+use crate::irc::sasl::{self, PlainCredentials, SaslHandshake};
 use crate::log::storage;
 use crate::models::{Channel, Message};
 use crate::services::ws_hub::WsHub;
@@ -50,6 +51,7 @@ pub struct NetworkSettings {
     pub username: String,
     pub realname: String,
     pub password: Option<String>,
+    pub sasl: Option<PlainCredentials>,
     pub log: storage::LogSettings,
     pub flood: FloodConfig,
 }
@@ -280,9 +282,9 @@ async fn connection_loop(runtime: Arc<NetworkRuntime>, mut outbound_rx: mpsc::Un
                 publish_connection(&runtime, ConnectionStatus::Connected);
                 runtime.wake.notify_waiters();
 
-                send_registration(&runtime);
+                let handshake = send_registration(&runtime);
 
-                let outcome = run_session(&runtime, stream, &mut outbound_rx, &mut shutdown).await;
+                let outcome = run_session(&runtime, stream, handshake, &mut outbound_rx, &mut shutdown).await;
                 match outcome {
                     Some(SessionOutcome::Registered) => true,
                     _ => false,
@@ -375,7 +377,9 @@ async fn connect_stream(settings: &NetworkSettings) -> Result<Box<dyn IoStream>,
     Ok(Box::new(tls) as Box<dyn IoStream>)
 }
 
-fn send_registration(runtime: &NetworkRuntime) {
+/// Sends PASS, then either NICK/USER or, with SASL, `CAP REQ :sasl`; NICK/USER then wait for the
+/// handshake to end.
+fn send_registration(runtime: &NetworkRuntime) -> Option<SaslHandshake> {
     let settings = &runtime.settings;
     let mut lines = Vec::new();
 
@@ -385,7 +389,17 @@ fn send_registration(runtime: &NetworkRuntime) {
         lines.push(protocol::format_command("PASS", &[], Some(password)));
     }
 
-    lines.push(protocol::format_command("NICK", &[], Some(&settings.nickname)));
+    let handshake = settings.sasl.clone().map(SaslHandshake::new);
+    match &handshake {
+        Some(handshake) => lines.extend(handshake.start()),
+        None => lines.extend(nick_and_user(settings)),
+    }
+    send_lines(runtime, lines);
+
+    handshake
+}
+
+fn nick_and_user(settings: &NetworkSettings) -> Vec<String> {
     let username = if settings.username.is_empty() {
         "irc"
     } else {
@@ -396,19 +410,43 @@ fn send_registration(runtime: &NetworkRuntime) {
     } else {
         settings.realname.as_str()
     };
-    lines.push(format!("USER {username} 0 * :{realname}"));
+    vec![
+        protocol::format_command("NICK", &[], Some(&settings.nickname)),
+        format!("USER {username} 0 * :{realname}"),
+    ]
+}
 
+fn send_lines(runtime: &NetworkRuntime, lines: Vec<String>) {
     for line in lines {
-        let Ok(bytes) = codec::encode_line(settings.encoding, &line) else {
+        let Ok(bytes) = codec::encode_line(runtime.settings.encoding, &line) else {
             continue;
         };
         let _ = runtime.outbound.send(OutboundLine { bytes, reply: None });
     }
 }
 
+fn advance_sasl(runtime: &NetworkRuntime, handshake: &mut SaslHandshake, message: &IrcMessage) {
+    let step = handshake.on_message(message);
+    let mut lines = step.lines;
+    if let Some(outcome) = step.finished {
+        lines.extend(nick_and_user(&runtime.settings));
+        match outcome {
+            sasl::Outcome::LoggedIn => {}
+            sasl::Outcome::Unsupported => {
+                publish_error(runtime, "SASL_UNSUPPORTED", "The server does not support SASL; continuing without it");
+            }
+            sasl::Outcome::Failed => {
+                publish_error(runtime, "SASL_FAILED", "SASL authentication failed; continuing without it");
+            }
+        }
+    }
+    send_lines(runtime, lines);
+}
+
 async fn run_session(
     runtime: &Arc<NetworkRuntime>,
     stream: Box<dyn IoStream>,
+    mut handshake: Option<SaslHandshake>,
     outbound_rx: &mut mpsc::UnboundedReceiver<OutboundLine>,
     shutdown: &mut watch::Receiver<bool>,
 ) -> Option<SessionOutcome> {
@@ -431,6 +469,9 @@ async fn run_session(
                         match codec::decode(runtime.settings.encoding, bytes) {
                             Ok(text) => {
                                 if let Some(message) = protocol::parse_line(&text) {
+                                    if let Some(handshake) = handshake.as_mut().filter(|handshake| !handshake.is_done()) {
+                                        advance_sasl(runtime, handshake, &message);
+                                    }
                                     if matches!(message.command, Command::Numeric(1)) {
                                         if !registered {
                                             registered = true;

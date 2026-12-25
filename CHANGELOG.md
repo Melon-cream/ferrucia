@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.1.1] - 2026-12-25
+
+### Added
+
+- Server password (PASS) and SASL PLAIN login for networks. Passwords and SASL
+  credentials are encrypted at rest, never returned by the API, and existing
+  networks can be edited through a new network edit form
+- CLI commands apply pending database migrations before running, so
+  `token:generate` works on a fresh database before the first start
+
+### Fixed
+
+- The web client page is sent with `Cache-Control: no-cache` so browser tabs
+  pick up a new deployment immediately instead of showing a stale title
+
 ## [0.1.0] - 2026-12-24
 
 ### Added

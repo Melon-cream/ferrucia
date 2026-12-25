@@ -16,6 +16,7 @@ pub fn routes(route: &mut Router) {
         route.post("/networks", networks::store);
         route.get("/networks/{network}", networks::show);
         route.put("/networks/{network}", networks::update);
+        route.patch("/networks/{network}", networks::update);
         route.delete("/networks/{network}", networks::destroy);
 
         route.post("/networks/{network}/connect", network_connects::store);

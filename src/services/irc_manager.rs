@@ -7,6 +7,7 @@ use crate::irc::codec::EncodingName;
 use crate::irc::connection::{self, ConnectionStatus, NetworkRuntime, NetworkSettings};
 use crate::irc::flood::FloodConfig;
 use crate::irc::members::{ChannelMember, MemberStore};
+use crate::irc::sasl::{self, PlainCredentials};
 use crate::log::storage::LogSettings;
 use crate::models::{Channel, Network};
 use crate::services::ws_hub::WsHub;
@@ -117,6 +118,12 @@ impl IrcManager {
             username: network.username.clone().unwrap_or_else(|| network.nickname.clone()),
             realname: network.realname.clone().unwrap_or_else(|| network.nickname.clone()),
             password: network.password.as_ref().map(|password| password.as_str().to_owned()),
+            sasl: network
+                .sasl_mechanism
+                .as_deref()
+                .filter(|mechanism| *mechanism == sasl::PLAIN)
+                .and(network.sasl_credentials.as_ref())
+                .and_then(|stored| PlainCredentials::from_stored(stored.as_str())),
             log: self.log_settings(),
             flood: self.flood_config(),
         };

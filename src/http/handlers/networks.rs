@@ -6,6 +6,7 @@ use serde_json::json;
 use laravel::container::Inject;
 
 use crate::irc::codec::EncodingName;
+use crate::irc::sasl::{self, PlainCredentials};
 use crate::models::Network;
 use crate::services::irc_manager::IrcManager;
 
@@ -25,6 +26,12 @@ pub struct StoreNetwork {
     pub username: Option<String>,
     pub realname: Option<String>,
     pub password: Option<String>,
+    #[transform(uppercase)]
+    #[validate(one_of(["PLAIN"]))]
+    pub sasl_mechanism: Option<String>,
+    #[validate(max_length(255))]
+    pub sasl_username: Option<String>,
+    pub sasl_password: Option<String>,
 }
 
 #[laravel::input]
@@ -43,6 +50,12 @@ pub struct UpdateNetwork {
     pub username: Sometimes<Option<String>>,
     pub realname: Sometimes<Option<String>>,
     pub password: Sometimes<Option<String>>,
+    #[transform(uppercase)]
+    #[validate(one_of(["PLAIN"]))]
+    pub sasl_mechanism: Sometimes<Option<String>>,
+    #[validate(max_length(255))]
+    pub sasl_username: Sometimes<Option<String>>,
+    pub sasl_password: Sometimes<Option<String>>,
 }
 
 pub async fn index(manager: Inject<IrcManager>) -> laravel::Result<Json<serde_json::Value>> {
@@ -51,7 +64,7 @@ pub async fn index(manager: Inject<IrcManager>) -> laravel::Result<Json<serde_js
         .into_iter()
         .map(|network| {
             let status = manager.status(network.id).as_str();
-            let mut value = json!(network);
+            let mut value = network_json(&network);
             value["status"] = json!(status);
             value
         })
@@ -61,7 +74,7 @@ pub async fn index(manager: Inject<IrcManager>) -> laravel::Result<Json<serde_js
 }
 
 pub async fn show(network: Network) -> Json<serde_json::Value> {
-    Json(ok_body(json!({ "network": network })))
+    Json(ok_body(json!({ "network": network_json(&network) })))
 }
 
 pub async fn store(
@@ -81,6 +94,15 @@ pub async fn store(
         }
     };
 
+    let new_credentials = match sasl_credentials(form.sasl_username.as_deref(), form.sasl_password.as_deref()) {
+        Ok(credentials) => credentials,
+        Err(response) => return Ok(response),
+    };
+    if form.sasl_mechanism.is_some() != new_credentials.is_some() {
+        return Ok(sasl_mismatch());
+    }
+    let sasl_credentials = new_credentials.map(|credentials| credentials.to_stored());
+
     let network = create!(Network {
         name: form.name,
         server_host: form.server_host,
@@ -91,12 +113,14 @@ pub async fn store(
         username: form.username,
         realname: form.realname,
         password: form.password,
+        sasl_mechanism: form.sasl_mechanism,
+        sasl_credentials,
     })
     .await?;
 
     Ok((
         StatusCode::CREATED,
-        Json(ok_body(json!({ "network": network }))),
+        Json(ok_body(json!({ "network": network_json(&network) }))),
     ))
 }
 
@@ -104,6 +128,23 @@ pub async fn update(
     mut network: Network,
     Valid(form): Valid<UpdateNetwork>,
 ) -> laravel::Result<(StatusCode, Json<serde_json::Value>)> {
+    let new_credentials = match sasl_credentials(
+        form.sasl_username.present().cloned().flatten().as_deref(),
+        form.sasl_password.present().cloned().flatten().as_deref(),
+    ) {
+        Ok(credentials) => credentials,
+        Err(response) => return Ok(response),
+    };
+    let mechanism = match form.sasl_mechanism.present() {
+        Some(mechanism) => mechanism.clone(),
+        None => network.sasl_mechanism.clone(),
+    };
+    let has_credentials = new_credentials.is_some() || (network.sasl_credentials.is_some() && !form.sasl_mechanism.is_null());
+    let sasl_sent = !form.sasl_mechanism.is_missing() || new_credentials.is_some();
+    if sasl_sent && mechanism.is_some() != has_credentials {
+        return Ok(sasl_mismatch());
+    }
+
     if let Some(raw_encoding) = form.encoding.present().cloned() {
         match EncodingName::parse(&raw_encoding) {
             Ok(parsed) => {
@@ -146,8 +187,20 @@ pub async fn update(
     if let Some(password) = form.password.present().cloned() {
         update!(network { password }).await?;
     }
+    if let Some(sasl_mechanism) = form.sasl_mechanism.present().cloned() {
+        let sasl_credentials: Option<String> = None;
+        if sasl_mechanism.is_none() {
+            update!(network { sasl_mechanism, sasl_credentials }).await?;
+        } else {
+            update!(network { sasl_mechanism }).await?;
+        }
+    }
+    if let Some(credentials) = new_credentials {
+        let sasl_credentials = Some(credentials.to_stored());
+        update!(network { sasl_credentials }).await?;
+    }
 
-    Ok((StatusCode::OK, Json(ok_body(json!({ "network": network })))))
+    Ok((StatusCode::OK, Json(ok_body(json!({ "network": network_json(&network) })))))
 }
 
 pub async fn destroy(
@@ -158,6 +211,42 @@ pub async fn destroy(
     network.delete().await?;
 
     Ok(Json(ok_body(json!({ "deleted": true }))))
+}
+
+/// Secrets stay out (`#[serde(skip)]`); the UI only learns whether they are set.
+fn network_json(network: &Network) -> serde_json::Value {
+    let mut value = json!(network);
+    value["has_password"] = json!(network.password.is_some());
+    value["has_sasl_credentials"] = json!(network.sasl_credentials.is_some());
+    value
+}
+
+fn sasl_credentials(
+    account: Option<&str>,
+    password: Option<&str>,
+) -> Result<Option<PlainCredentials>, (StatusCode, Json<serde_json::Value>)> {
+    match (account, password) {
+        (None, None) => Ok(None),
+        (Some(account), Some(password)) => PlainCredentials::new(account, password).map(Some).ok_or_else(|| {
+            invalid("sasl_username", "The SASL account name and password must not contain NUL characters")
+        }),
+        (Some(_), None) => Err(invalid("sasl_password", "The SASL password is required with the account name")),
+        (None, Some(_)) => Err(invalid("sasl_username", "The SASL account name is required with the password")),
+    }
+}
+
+fn sasl_mismatch() -> (StatusCode, Json<serde_json::Value>) {
+    invalid(
+        "sasl_mechanism",
+        &format!("SASL needs the {} mechanism together with an account name and password", sasl::PLAIN),
+    )
+}
+
+fn invalid(field: &str, message: &str) -> (StatusCode, Json<serde_json::Value>) {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(error_body("VALIDATION_ERROR", message, json!({ "field": field }))),
+    )
 }
 
 pub fn ok_body(data: serde_json::Value) -> serde_json::Value {

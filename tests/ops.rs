@@ -340,3 +340,124 @@ async fn channels_can_be_excluded_from_all_logs(app: Application) -> laravel::Re
 
     Ok(())
 }
+
+#[laravel::test]
+async fn sasl_plain_is_accepted_and_its_secret_never_returned(app: Application) -> laravel::Result<()> {
+    let created = app
+        .post("/api/networks")
+        .token(TOKEN)
+        .json(json!({
+            "name": "saslapi",
+            "server_host": "irc.example.net",
+            "nickname": "webtest",
+            "sasl_mechanism": "plain",
+            "sasl_username": "account",
+            "sasl_password": " sasl secret ",
+        }))
+        .await;
+    created.assert_created();
+    let network = &created.json()["data"]["network"];
+    assert_eq!(network["sasl_mechanism"], "PLAIN");
+    assert_eq!(network["has_sasl_credentials"], true);
+    assert_eq!(network["has_password"], false);
+    assert!(network.get("sasl_credentials").is_none());
+    assert!(!created.text().contains("sasl secret"));
+    let id = network["id"].as_i64().expect("id");
+
+    let listed = app.get("/api/networks").token(TOKEN).await;
+    listed.assert_ok();
+    assert!(!listed.text().contains("sasl secret"));
+    assert!(!app.get(&format!("/api/networks/{id}")).token(TOKEN).await.text().contains("sasl secret"));
+
+    let loaded = Network::find(id).await?.expect("network");
+    assert_eq!(loaded.sasl_credentials.as_ref().expect("credentials").as_str(), "account\0 sasl secret ");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn sasl_mechanisms_other_than_plain_are_rejected(app: Application) {
+    for mechanism in ["EXTERNAL", "SCRAM-SHA-256", "UNKNOWN"] {
+        app.post("/api/networks")
+            .token(TOKEN)
+            .json(json!({
+                "name": "badsasl",
+                "server_host": "irc.example.net",
+                "nickname": "webtest",
+                "sasl_mechanism": mechanism,
+                "sasl_username": "account",
+                "sasl_password": "secret",
+            }))
+            .await
+            .assert_unprocessable();
+    }
+}
+
+#[laravel::test]
+async fn sasl_needs_the_mechanism_account_and_password_together(app: Application) {
+    let base = json!({ "name": "partial", "server_host": "irc.example.net", "nickname": "webtest" });
+    for extra in [
+        json!({ "sasl_mechanism": "PLAIN" }),
+        json!({ "sasl_mechanism": "PLAIN", "sasl_username": "account" }),
+        json!({ "sasl_username": "account", "sasl_password": "secret" }),
+    ] {
+        let mut body = base.clone();
+        body.as_object_mut().expect("object").extend(extra.as_object().expect("object").clone());
+        app.post("/api/networks").token(TOKEN).json(body).await.assert_unprocessable();
+    }
+}
+
+#[laravel::test]
+async fn patch_keeps_omitted_secrets_and_clears_sent_nulls(app: Application) -> laravel::Result<()> {
+    let created = app
+        .post("/api/networks")
+        .token(TOKEN)
+        .json(json!({
+            "name": "patchnet",
+            "server_host": "irc.example.net",
+            "nickname": "webtest",
+            "password": "server-pass",
+            "sasl_mechanism": "PLAIN",
+            "sasl_username": "account",
+            "sasl_password": "secret",
+        }))
+        .await;
+    created.assert_created();
+    let id = created.json()["data"]["network"]["id"].as_i64().expect("id");
+    let url = format!("/api/networks/{id}");
+
+    app.patch(&url)
+        .token(TOKEN)
+        .json(json!({ "name": "renamed" }))
+        .await
+        .assert_ok()
+        .assert_json_path("data.network.has_password", true)
+        .assert_json_path("data.network.has_sasl_credentials", true);
+    let loaded = Network::find(id).await?.expect("network");
+    assert_eq!(loaded.password.as_ref().expect("password").as_str(), "server-pass");
+
+    app.patch(&url)
+        .token(TOKEN)
+        .json(json!({ "sasl_mechanism": "PLAIN", "sasl_username": "other" }))
+        .await
+        .assert_unprocessable();
+    app.patch(&url)
+        .token(TOKEN)
+        .json(json!({ "sasl_mechanism": "EXTERNAL" }))
+        .await
+        .assert_unprocessable();
+
+    app.patch(&url)
+        .token(TOKEN)
+        .json(json!({ "password": null, "sasl_mechanism": null }))
+        .await
+        .assert_ok()
+        .assert_json_path("data.network.has_password", false)
+        .assert_json_path("data.network.has_sasl_credentials", false);
+    let loaded = Network::find(id).await?.expect("network");
+    assert!(loaded.password.is_none());
+    assert!(loaded.sasl_mechanism.is_none());
+    assert!(loaded.sasl_credentials.is_none());
+
+    Ok(())
+}

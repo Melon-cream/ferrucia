@@ -1,11 +1,11 @@
 [package]
 name = "ferrucia"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.99"
 publish = false
 license = "MIT"
-repository = "https://github.com/Melon-cream/ferrucia"
+repository = "https://github.com/melon-cream/ferrucia"
 
 # Keep `app` as the library name when renaming the package.
 [lib]

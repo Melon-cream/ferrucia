@@ -95,6 +95,7 @@
                                 </select>
                             </div>
                             <input name="nickname" placeholder="nickname" required>
+                            <input name="password" type="password" placeholder="server password" autocomplete="new-password" aria-label="Server password">
                             <label class="check"><input name="use_tls" type="checkbox" checked> TLS</label>
                             <button type="submit">Save network</button>
                         </form>
@@ -285,6 +286,29 @@
                     <button id="snippet-palette-close" type="button" class="ghost">Close</button>
                 </div>
             </div>
+        </div>
+
+        <div id="network-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="network-modal-title">
+            <form id="network-edit-form" class="modal-panel network-edit">
+                <h2 id="network-modal-title">Edit network</h2>
+                <input name="name" placeholder="name" required aria-label="Name">
+                <input name="server_host" placeholder="irc.example.net" required aria-label="Server">
+                <div class="row">
+                    <input name="server_port" type="number" min="1" max="65535" aria-label="Port">
+                    <select name="encoding" aria-label="Encoding">
+                        <option value="utf-8">utf-8</option>
+                        <option value="iso-2022-jp">iso-2022-jp</option>
+                    </select>
+                </div>
+                <input name="nickname" placeholder="nickname" required aria-label="Nickname">
+                <input name="password" type="password" placeholder="server password" autocomplete="new-password" aria-label="Server password">
+                <label id="network-edit-clear" class="check" hidden><input name="clear_password" type="checkbox"> Clear password</label>
+                <label class="check"><input name="use_tls" type="checkbox"> TLS</label>
+                <div class="modal-actions">
+                    <button type="submit">Save</button>
+                    <button id="network-edit-cancel" type="button" class="ghost">Cancel</button>
+                </div>
+            </form>
         </div>
 
         <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
