@@ -342,6 +342,80 @@ async fn channels_can_be_excluded_from_all_logs(app: Application) -> laravel::Re
 }
 
 #[laravel::test]
+async fn channel_order_is_stored_per_network(app: Application) -> laravel::Result<()> {
+    let network = create!(Network {
+        name: "ordertest",
+        server_host: "irc.example.net",
+        encoding: "utf-8",
+        nickname: "webtest",
+    })
+    .await?;
+    let first = create!(Channel {
+        network_id: network.id,
+        name: "#first",
+        joined: true,
+    })
+    .await?;
+    let second = create!(Channel {
+        network_id: network.id,
+        name: "#second",
+        joined: true,
+    })
+    .await?;
+    let third = create!(Channel {
+        network_id: network.id,
+        name: "#third",
+        joined: true,
+    })
+    .await?;
+    let path = format!("/api/networks/{}/channel-order", network.id);
+
+    app.put(&path)
+        .json(json!({ "channel_ids": [third.id, first.id] }))
+        .await
+        .assert_unauthorized();
+
+    app.put(&path)
+        .token(TOKEN)
+        .json(json!({ "channel_ids": [third.id, first.id] }))
+        .await
+        .assert_ok()
+        .assert_json_path("data.channels.0.name", "#third")
+        .assert_json_path("data.channels.1.name", "#first")
+        .assert_json_path("data.channels.2.name", "#second");
+
+    create!(Channel {
+        network_id: network.id,
+        name: "#fourth",
+        joined: true,
+    })
+    .await?;
+
+    app.get(&format!("/api/networks/{}/channels", network.id))
+        .token(TOKEN)
+        .await
+        .assert_ok()
+        .assert_json_path("data.channels.0.name", "#third")
+        .assert_json_path("data.channels.1.name", "#first")
+        .assert_json_path("data.channels.2.name", "#second")
+        .assert_json_path("data.channels.3.name", "#fourth");
+
+    app.put(&path)
+        .token(TOKEN)
+        .json(json!({ "channel_ids": [second.id, second.id] }))
+        .await
+        .assert_unprocessable();
+
+    app.put("/api/networks/999999/channel-order")
+        .token(TOKEN)
+        .json(json!({ "channel_ids": [first.id] }))
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn sasl_plain_is_accepted_and_its_secret_never_returned(app: Application) -> laravel::Result<()> {
     let created = app
         .post("/api/networks")

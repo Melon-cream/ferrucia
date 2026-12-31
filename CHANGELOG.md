@@ -1,6 +1,24 @@
 # Changelog
 
-<<<<<<< ours
+## [0.1.3] - 2026-12-31
+
+### Added
+
+- `Visible` settings panel with per-type switches for notices and IRC state events
+  (join, part, quit, nick, topic, mode), plus `All off` and `All on`. State events
+  are hidden by default; messages are always shown. The setting is stored in the
+  browser and migrates the previous toggle
+- Channel ordering per network (`position` column and
+  `PUT /api/networks/{network}/channel-order`), with `Move up` / `Move down` in the
+  channel options menu
+
+### Changed
+
+- Clicking a network shows that network's lines in the same message-pane layout as
+  a channel, with date separators, visible-type filtering and incremental live
+  updates. Channel, nick and message appear in that order in both the network
+  view and All channels, with the channel name clickable to jump to that channel
+
 ## [0.1.2] - 2026-12-25
 
 ### Added
@@ -30,8 +48,6 @@
 - The web client page is sent with `Cache-Control: no-cache` so browser tabs
   pick up a new deployment immediately instead of showing a stale title
 
-=======
->>>>>>> theirs
 ## [0.1.0] - 2026-12-24
 
 ### Added

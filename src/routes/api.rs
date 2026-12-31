@@ -2,7 +2,7 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     channel_members, channel_messages, channel_parts, channels, config, flood_queue, health, highlight_words,
-    network_channels,
+    network_channel_orders, network_channels,
     network_connects, network_disconnects, networks, plugins, push, search, snippets,
 };
 use crate::http::middleware::require_token::require_token;
@@ -23,6 +23,7 @@ pub fn routes(route: &mut Router) {
         route.post("/networks/{network}/disconnect", network_disconnects::store);
 
         route.get("/networks/{network}/channels", network_channels::index);
+        route.put("/networks/{network}/channel-order", network_channel_orders::update);
         route.post("/networks/{network}/join", network_channels::store);
         route.post("/networks/{network}/part", channel_parts::store);
 

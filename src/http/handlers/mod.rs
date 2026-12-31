@@ -6,6 +6,7 @@ pub mod config;
 pub mod flood_queue;
 pub mod health;
 pub mod highlight_words;
+pub mod network_channel_orders;
 pub mod network_channels;
 pub mod network_connects;
 pub mod network_disconnects;

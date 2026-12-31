@@ -11,6 +11,7 @@ pub struct Channel {
     pub joined: bool,
     #[default]
     pub exclude_from_all_logs: bool,
+    pub position: Option<i64>,
     #[default]
     pub created_at: Timestamp,
 }

@@ -1,13 +1,13 @@
 :root {
     color-scheme: dark;
-    /* One Half Dark */
+    /* One Half Dark; the accent follows the app icon (hash glyph gradient) instead of the stock yellow */
     --dark: rgb(40, 44, 52);
     --dark-soft: rgb(33, 37, 43);
     --dark-line: rgb(62, 68, 81);
     --light: rgb(220, 223, 228);
     --light-soft: rgb(154, 162, 177);
-    --accent: rgb(229, 192, 123);
-    --accent-rgb: 229, 192, 123;
+    --accent: rgb(87, 178, 192);
+    --accent-rgb: 87, 178, 192;
     --info-rgb: 97, 175, 239;
     --error: rgb(224, 108, 117);
     --line-faint: rgba(62, 68, 81, 0.72);
@@ -28,14 +28,14 @@
 
 body[data-theme="light"] {
     color-scheme: light;
-    /* One Half Light; accent and nick hues are darkened from the stock palette to keep text contrast above 4.5 on the log background */
+    /* One Half Light; nick hues are darkened from the stock palette, and the accent follows the app icon (hash glyph gradient) darkened to keep text contrast above 4.5 on the log background */
     --dark: rgb(250, 250, 250);
     --dark-soft: rgb(234, 234, 235);
     --dark-line: rgb(207, 208, 212);
     --light: rgb(56, 58, 66);
     --light-soft: rgb(98, 101, 111);
-    --accent: rgb(138, 90, 0);
-    --accent-rgb: 138, 90, 0;
+    --accent: rgb(7, 106, 124);
+    --accent-rgb: 7, 106, 124;
     --info-rgb: 5, 106, 154;
     --error: rgb(192, 57, 46);
     --line-faint: rgba(207, 208, 212, 0.78);
@@ -488,6 +488,12 @@ textarea:focus {
     width: auto;
 }
 
+.check-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px 8px;
+}
+
 .fold-toggle {
     cursor: pointer;
     list-style: none;
@@ -698,7 +704,8 @@ textarea:focus {
     padding: 16px;
 }
 
-.main-page .all-log-list {
+.main-page.network-page {
+    gap: 0;
     padding: 0;
 }
 
@@ -713,12 +720,33 @@ textarea:focus {
     display: none;
 }
 
-.all-log-row.jumpable {
-    cursor: pointer;
+.network-page .message .channel-tag,
+.network-page .message .channel-tag-cell {
+    background: none;
+    color: var(--accent);
+    padding: 0;
+    margin: 0;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.92em;
+    opacity: 1;
 }
 
-.all-log-row.jumpable:hover .text {
-    color: var(--accent);
+.network-page .message .channel-tag:not(.channel-tag-cell) {
+    margin-right: 4px;
+}
+
+.network-page .message .channel-tag:hover,
+.network-page .message .channel-tag-cell:hover {
+    background: none;
+    text-decoration: underline;
+}
+
+.network-page .message.event {
+    grid-template-columns: 56px 120px minmax(0, 1fr);
 }
 
 .network-item .network-name {
@@ -1526,6 +1554,10 @@ button.ghost[aria-pressed="true"] {
 
     .message.event {
         grid-template-columns: 50px minmax(0, 1fr);
+    }
+
+    .network-page .message.event {
+        grid-template-columns: 50px 84px minmax(0, 1fr);
     }
 
     .topbar {

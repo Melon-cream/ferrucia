@@ -124,11 +124,8 @@
                     </header>
                     <ul id="mention-list" class="list mention-list"></ul>
                 </section>
-                <section id="network-view" class="main-page" hidden aria-labelledby="network-view-title">
-                    <header class="settings-header">
-                        <h2 id="network-view-title">Network</h2>
-                    </header>
-                    <div id="network-log-list" class="all-log-list network-log-list"></div>
+                <section id="network-view" class="main-page network-page" hidden aria-label="Network">
+                    <div id="network-log-pane" class="log-pane" aria-live="polite"></div>
                 </section>
                 <div class="log-wrap">
                     <div id="log-pane" class="log-pane" aria-live="polite"></div>
@@ -191,6 +188,23 @@
                         <input id="copy-timestamp-toggle" type="checkbox" checked> Include timestamp in Alt+drag copy
                     </label>
                     <p class="hint">Format: [HH:MM:SS] &lt;nick&gt; text</p>
+                </section>
+
+                <section class="panel">
+                    <h2>Visible</h2>
+                    <div class="check-grid" role="group" aria-label="Visible message types">
+                        <label class="check"><input type="checkbox" data-log-type="notice"> Notices</label>
+                        <label class="check"><input type="checkbox" data-log-type="join"> Join</label>
+                        <label class="check"><input type="checkbox" data-log-type="part"> Part</label>
+                        <label class="check"><input type="checkbox" data-log-type="quit"> Quit</label>
+                        <label class="check"><input type="checkbox" data-log-type="nick"> Nick</label>
+                        <label class="check"><input type="checkbox" data-log-type="topic"> Topic</label>
+                        <label class="check"><input type="checkbox" data-log-type="mode"> Mode</label>
+                    </div>
+                    <div class="row">
+                        <button id="log-types-all-off" type="button" class="ghost">All off</button>
+                        <button id="log-types-all-on" type="button" class="ghost">All on</button>
+                    </div>
                 </section>
 
                 <section class="panel">

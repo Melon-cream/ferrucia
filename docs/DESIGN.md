@@ -46,7 +46,8 @@ real user report.
   Queue, search and the channel menu are topbar popovers sharing one
   `openPopover` state: opening one closes the others and Settings / Members.
   Channel-scoped actions go into the three-dot menu (`channelMenuItems`), not new
-  topbar buttons.
+  topbar buttons. Channel order is changed there with Move up / Move down and stored per
+  network (`position`), not by drag and drop.
 
 ## Behavior
 
@@ -61,6 +62,7 @@ real user report.
   exclude the content field.
 - NOTICE messages are visually distinct from PRIVMSG: a faint blue row tint, a softer body color (upright, never italic), and the small `notice` label on the nick line, beside the nick — never under the timestamp (which made the row taller than a normal row) and never inside the body. The nick cell keeps its ellipsis, so a long nick does not push the body column.
 - Colors come from the One Half Dark/Light palette via the CSS tokens at the top of `style.css`; do not add raw rgb values. Nick colors are a deterministic hash of the case-folded nick (`nickColorIndex`), so one user keeps one color in every channel.
+- The accent matches the app icon (the hash glyph in `public/favicon.svg`, a teal-cyan gradient) instead of the One Half stock yellow. Accent codes: dark theme `rgb(87, 178, 192)` / `#57b2c0` (icon gradient core, `#57b2c0` → `#5daae8`); light theme `rgb(7, 106, 124)` / `#076a7c` — the same hue darkened from the icon color so accent text stays above 4.5 contrast on the light log background. Accent is a single token pair (`--accent` / `--accent-rgb`); change both together.
 - Unread state is `{count, highlights}` per channel. A channel with unread
   highlights (own nick or a highlight word, `isHighlightedMessage`) gets a red
   badge and a bold red name. While the page is visible, a highlight in another
@@ -84,13 +86,13 @@ real user report.
   page (`#network-view`) replaces the log and composer. It is not a popup — no
   Back button, Esc does not close it, and Settings / Members /
   popovers open over it without removing it. Selecting a channel (directly or by
-  jumping from a row), another network or Mentions changes the destination. Lines are shown oldest
-  first, newest at the bottom, and new lines are appended one row at a time (never a full
-  re-render), following the bottom only when the pane is already near it. The All channels pane uses the same order and cap. The rows are the All channels rows
-  (`createAllLogRow` over `state.recentEvents`) limited to that network's
-  channels, with `exclude_from_all_logs` channels left out exactly as in the
-  All channels pane. Channel lookups across networks go through `findChannel`.
-  Clicking a row jumps to the message, loading that network's channels first.
+  jumping from a row), another network or Mentions changes the destination. It looks like a
+  channel: a `.log-pane` of the same `.message` rows and date separators (`fillLogPane` /
+  `appendLogRow`), the visible-type filter, no header, and no composer (there is no single target).
+  It merges the newest 50 history lines of each of that network's channels with live lines and
+  events, oldest first, capped at 200; `exclude_from_all_logs` channels are left out as in the
+  All channels pane. New lines are appended one row at a time, following the bottom only when the
+  pane is already near it; the All channels pane uses the same order. Each row shows channel, nick, then message (`channel-tag` before the nick in the nick column, clickable to jump to the message). Channel lookups across networks go through `findChannel`.
 - Settings, Members and the topbar popovers are mutually exclusive:
   opening one goes through `closePanels(keep)` / `setPopover`, so at most one is
   open. A new popup page adds its close function to `panelClosers`.

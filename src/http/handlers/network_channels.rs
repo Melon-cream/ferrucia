@@ -15,11 +15,12 @@ pub struct JoinChannel {
 }
 
 pub async fn index(network: Network) -> laravel::Result<Json<serde_json::Value>> {
-    let channels = Channel::query()
+    let mut channels = Channel::query()
         .filter(Channel::network_id.eq(network.id))
         .order_by(Channel::id)
         .get()
         .await?;
+    channels.sort_by_key(|channel| (channel.position.is_none(), channel.position));
 
     Ok(Json(ok_body(json!({ "channels": channels }))))
 }

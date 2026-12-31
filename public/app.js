@@ -9,6 +9,22 @@ function appPathOf(pathname) {
     return basePath && pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : pathname;
 }
 
+const HIDABLE_LOG_TYPES = ["notice", "join", "part", "quit", "nick", "topic", "mode"];
+const STATE_EVENTS = ["join", "part", "quit", "nick", "topic", "mode"];
+const LOG_TYPES_KEY = "irc_hidden_log_types";
+const LEGACY_SHOW_EVENTS_KEY = "irc_show_events";
+
+function loadHiddenLogTypes() {
+    try {
+        const stored = JSON.parse(localStorage.getItem(LOG_TYPES_KEY));
+        if (Array.isArray(stored)) return new Set(stored.filter((type) => HIDABLE_LOG_TYPES.includes(type)));
+    } catch (error) {}
+    const hidden = new Set(localStorage.getItem(LEGACY_SHOW_EVENTS_KEY) === "true" ? [] : STATE_EVENTS);
+    localStorage.setItem(LOG_TYPES_KEY, JSON.stringify(Array.from(hidden)));
+    localStorage.removeItem(LEGACY_SHOW_EVENTS_KEY);
+    return hidden;
+}
+
 const state = {
     token: localStorage.getItem("irc_token") || "",
     tokenSaved: Boolean(localStorage.getItem("irc_token") || ""),
@@ -31,6 +47,7 @@ const state = {
     socketAttempt: 0,
     floodDelayMs: 1000,
     copyIncludeTimestamp: true,
+    hiddenLogTypes: loadHiddenLogTypes(),
     pushConfigured: false,
     pushPublicKey: null,
     pasteReturnFocus: null,
@@ -46,6 +63,7 @@ const state = {
     membersOpen: false,
     mentionsOpen: false,
     networkPageId: null,
+    networkLog: { networkId: null, generation: 0, loaded: false, messages: [] },
     networkChannels: new Map(),
     members: new Map(),
     openPopover: null,
@@ -74,6 +92,9 @@ const els = {
     settingsGrid: document.getElementById("settings-grid"),
     settingsLocked: document.getElementById("settings-locked"),
     copyTimestampToggle: document.getElementById("copy-timestamp-toggle"),
+    logTypeToggles: Array.from(document.querySelectorAll("input[data-log-type]")),
+    logTypesAllOff: document.getElementById("log-types-all-off"),
+    logTypesAllOn: document.getElementById("log-types-all-on"),
     networkList: document.getElementById("network-list"),
     networkForm: document.getElementById("network-form"),
     channelList: document.getElementById("channel-list"),
@@ -82,8 +103,7 @@ const els = {
     mentionCount: document.getElementById("mention-count"),
     mentionsView: document.getElementById("mentions-view"),
     networkView: document.getElementById("network-view"),
-    networkViewTitle: document.getElementById("network-view-title"),
-    networkLogList: document.getElementById("network-log-list"),
+    networkLogPane: document.getElementById("network-log-pane"),
     joinForm: document.getElementById("join-form"),
     floodSummary: document.getElementById("flood-summary"),
     logPane: document.getElementById("log-pane"),
@@ -663,30 +683,89 @@ function describeEvent(event) {
     }
 }
 
+function logTypeOf(entry) {
+    if (entry.kind === "event") return entry.event;
+    return isNotice(entry) ? "notice" : "privmsg";
+}
+
+function isShownEntry(entry) {
+    const type = logTypeOf(entry);
+    return type === "privmsg" || !state.hiddenLogTypes.has(type);
+}
+
 function timelineFor(channelId) {
     const messages = state.messages.get(channelId) || [];
     const events = state.events.get(channelId) || [];
     const merged = messages.concat(events.map((event) => Object.assign({ kind: "event" }, event)));
-    merged.sort((left, right) => String(left.timestamp || "").localeCompare(String(right.timestamp || "")));
+    merged.sort(byTimestamp);
     return merged;
 }
 
-function renderMessages() {
-    els.logPane.textContent = "";
+function byTimestamp(left, right) {
+    return String(left.timestamp || "").localeCompare(String(right.timestamp || ""));
+}
+
+function createLogRow(entry) {
+    if (entry.kind === "event") return createEventRow(entry);
+    const row = createMessageRow(entry);
+    if (entry.synthetic) row.dataset.synthetic = "1";
+    return row;
+}
+
+function fillLogPane(pane, entries, createRow) {
+    pane.textContent = "";
     let lastDate = "";
-    for (const message of timelineFor(state.activeChannelId)) {
-        const key = dateKey(message.timestamp);
+    for (const entry of entries) {
+        if (!isShownEntry(entry)) continue;
+        const key = dateKey(entry.timestamp);
         if (key && key !== lastDate) {
-            els.logPane.append(createDateSeparator(message.timestamp));
+            pane.append(createDateSeparator(entry.timestamp));
             lastDate = key;
         }
-        if (message.kind === "event") {
-            els.logPane.append(createEventRow(message));
-        } else {
-            els.logPane.append(createMessageRow(message));
-        }
+        pane.append(createRow(entry));
     }
+}
+
+function appendLogRow(pane, entry, row) {
+    const follow = feedNearBottom(pane);
+    const separators = pane.querySelectorAll(".date-separator");
+    const lastKey = separators.length > 0 ? separators[separators.length - 1].dataset.dateKey : "";
+    const key = dateKey(entry.timestamp);
+    if (key && key !== lastKey) pane.append(createDateSeparator(entry.timestamp));
+    pane.append(row);
+    if (follow) pane.scrollTop = pane.scrollHeight;
+    return follow;
+}
+
+function renderMessages() {
+    fillLogPane(els.logPane, timelineFor(state.activeChannelId), createLogRow);
     els.logPane.scrollTop = els.logPane.scrollHeight;
+}
+
+function rerenderMessages() {
+    const pane = els.logPane;
+    if (state.activeChannelId == null) return;
+    const nearBottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 100;
+    const anchor = nearBottom
+        ? null
+        : Array.from(pane.querySelectorAll(".message[data-message-id]")).find((row) => row.offsetTop + row.offsetHeight > pane.scrollTop);
+    const anchorId = anchor ? anchor.dataset.messageId : null;
+    const anchorOffset = anchor ? anchor.offsetTop - pane.scrollTop : 0;
+    renderMessages();
+    if (anchorId == null) return;
+    const row = pane.querySelector(`.message[data-message-id="${CSS.escape(anchorId)}"]`);
+    if (row) pane.scrollTop = row.offsetTop - anchorOffset;
+}
+
+const RECENT_LIMIT = 50;
+
+// Events and messages are capped separately so a burst of hidden events never pushes
+// messages out of the All channels and network feeds.
+function pushRecent(entry) {
+    state.recentEvents.unshift(entry);
+    let messages = 0;
+    let events = 0;
+    state.recentEvents = state.recentEvents.filter((item) => (item.kind === "event" ? ++events : ++messages) <= RECENT_LIMIT);
 }
 
 function appendMessage(message) {
@@ -705,39 +784,22 @@ function appendMessage(message) {
         const list = state.events.get(channelId) || [];
         list.push(message);
         state.events.set(channelId, list);
-        state.recentEvents.unshift(message);
-        state.recentEvents = state.recentEvents.slice(0, 50);
+        pushRecent(message);
         appendAllLogEntry(message);
     } else if (channelId != null) {
         const list = state.messages.get(channelId) || [];
         list.push(message);
         state.messages.set(channelId, list);
-        state.recentEvents.unshift(message);
-        state.recentEvents = state.recentEvents.slice(0, 50);
+        pushRecent(message);
         appendAllLogEntry(message);
     }
 
     if (!isEvent && isHighlightedMessage(message)) renderMentions();
 
     if (channelId != null && channelId === state.activeChannelId) {
-        const nearBottom = els.logPane.scrollHeight - els.logPane.scrollTop - els.logPane.clientHeight < 100;
-        const existingSeparators = els.logPane.querySelectorAll(".date-separator");
-        const lastKey = existingSeparators.length > 0
-            ? existingSeparators[existingSeparators.length - 1].dataset.dateKey
-            : "";
-        const key = dateKey(message.timestamp);
-        if (key && key !== lastKey) {
-            const separator = createDateSeparator(message.timestamp);
-            separator.dataset.dateKey = key;
-            els.logPane.append(separator);
-        }
-        els.logPane.append(isEvent ? createEventRow(message) : createMessageRow(message));
-        if (nearBottom) {
-            els.logPane.scrollTop = els.logPane.scrollHeight;
-            els.jumpLatest.hidden = true;
-        } else {
-            els.jumpLatest.hidden = false;
-        }
+        if (!isShownEntry(message)) return;
+        const followed = appendLogRow(els.logPane, message, isEvent ? createEventRow(message) : createMessageRow(message));
+        els.jumpLatest.hidden = followed;
     } else if (!isEvent && channelId != null) {
         const highlighted = isHighlightedMessage(message);
         bumpUnread(channelId, highlighted);
@@ -832,44 +894,113 @@ function excludedFromAllLog(entry) {
 
 function renderAllLog(toBottom = false) {
     if (!els.allLogList) return;
-    fillFeed(els.allLogList, state.recentEvents.filter((item) => !excludedFromAllLog(item)), createAllLogRow, toBottom);
+    fillFeed(els.allLogList, state.recentEvents.filter((item) => isShownEntry(item) && !excludedFromAllLog(item)), createAllLogRow, toBottom);
+}
+
+const NETWORK_HISTORY_PAGE = 50;
+const NETWORK_LOG_LIMIT = 200;
+
+function networkLogChannels(networkId) {
+    return (state.networkChannels.get(networkId) || []).filter((channel) => !channel.exclude_from_all_logs);
 }
 
 function inNetworkLog(networkId, entry) {
-    const channels = state.networkChannels.get(networkId) || [];
-    return channels.some((channel) => channel.id === entry.channel_id) && !excludedFromAllLog(entry);
+    return networkLogChannels(networkId).some((channel) => channel.id === entry.channel_id);
 }
 
-function createNetworkLogRow(networkId, entry) {
-    const row = createAllLogRow(entry);
-    row.classList.add("jumpable");
-    row.addEventListener("click", () => {
+function networkTimeline(networkId) {
+    const channelIds = new Set(networkLogChannels(networkId).map((channel) => channel.id));
+    const merged = state.networkLog.messages.filter((message) => channelIds.has(message.channel_id));
+    for (const channelId of channelIds) {
+        for (const event of state.events.get(channelId) || []) merged.push(Object.assign({ kind: "event" }, event));
+    }
+    merged.sort(byTimestamp);
+    return merged.filter(isShownEntry).slice(-NETWORK_LOG_LIMIT);
+}
+
+function createNetworkLogRow(entry) {
+    const row = createLogRow(entry);
+    const tag = document.createElement("button");
+    tag.type = "button";
+    tag.className = "channel-tag";
+    tag.textContent = channelNameOf(entry);
+    tag.title = `Open ${tag.textContent}`;
+    tag.addEventListener("click", () => {
         openChannelAt(entry.channel_id, entry.kind === "event" ? null : entry.id).catch((error) => showSendError(sendErrorText(error)));
     });
+    const nick = row.querySelector(".nick");
+    if (nick) nick.prepend(tag);
+    else {
+        tag.className = "channel-tag channel-tag-cell";
+        row.insertBefore(tag, row.querySelector(".content"));
+    }
     return row;
+}
+
+function showNetworkLogEmpty() {
+    const empty = document.createElement("p");
+    empty.className = "muted network-log-empty";
+    empty.textContent = "No lines from this network yet.";
+    els.networkLogPane.append(empty);
 }
 
 function renderNetworkLog(toBottom = false) {
     const networkId = state.networkPageId;
     if (networkId == null) return;
-    const entries = state.recentEvents.filter((entry) => inNetworkLog(networkId, entry));
-    if (entries.length === 0) {
-        els.networkLogList.textContent = "";
-        const empty = document.createElement("p");
-        empty.className = "muted network-log-empty";
-        empty.textContent = "No lines from this network yet.";
-        els.networkLogList.append(empty);
-        return;
+    const pane = els.networkLogPane;
+    const follow = toBottom || feedNearBottom(pane);
+    const scrollTop = pane.scrollTop;
+    const entries = networkTimeline(networkId);
+    fillLogPane(pane, entries, createNetworkLogRow);
+    if (entries.length === 0 && state.networkLog.loaded) showNetworkLogEmpty();
+    pane.scrollTop = follow ? pane.scrollHeight : scrollTop;
+}
+
+function trimNetworkLog() {
+    const pane = els.networkLogPane;
+    const rows = pane.querySelectorAll(".message");
+    for (let index = 0; index < rows.length - NETWORK_LOG_LIMIT; index += 1) rows[index].remove();
+    let first = pane.firstElementChild;
+    while (first && first.classList.contains("date-separator")
+        && (!first.nextElementSibling || first.nextElementSibling.classList.contains("date-separator"))) {
+        first.remove();
+        first = pane.firstElementChild;
     }
-    fillFeed(els.networkLogList, entries, (entry) => createNetworkLogRow(networkId, entry), toBottom);
+    if (state.networkLog.messages.length > NETWORK_LOG_LIMIT * 2) {
+        state.networkLog.messages = state.networkLog.messages.slice(-NETWORK_LOG_LIMIT);
+    }
 }
 
 function appendNetworkLogEntry(entry) {
     const networkId = state.networkPageId;
     if (networkId == null || !inNetworkLog(networkId, entry)) return;
-    const empty = els.networkLogList.querySelector(".network-log-empty");
+    if (entry.kind !== "event") {
+        if (entry.id != null && state.networkLog.messages.some((message) => message.id === entry.id)) return;
+        state.networkLog.messages.push(entry);
+    }
+    if (!isShownEntry(entry)) return;
+    const empty = els.networkLogPane.querySelector(".network-log-empty");
     if (empty) empty.remove();
-    appendFeedRow(els.networkLogList, createNetworkLogRow(networkId, entry));
+    if (appendLogRow(els.networkLogPane, entry, createNetworkLogRow(entry))) trimNetworkLog();
+}
+
+async function loadNetworkLog(networkId) {
+    const generation = state.networkLog.generation + 1;
+    state.networkLog = { networkId, generation, loaded: false, messages: [] };
+    renderNetworkLog(true);
+    await ensureNetworkChannels(networkId);
+    if (state.networkLog.generation !== generation) return;
+    const pages = await Promise.all(networkLogChannels(networkId).map((channel) => (
+        api(`/api/channels/${channel.id}/messages?limit=${NETWORK_HISTORY_PAGE}`)
+            .then((payload) => payload.data.messages || [])
+            .catch(() => [])
+    )));
+    if (state.networkLog.generation !== generation) return;
+    const known = new Set(state.networkLog.messages.map((message) => message.id));
+    const fetched = pages.flat().filter((message) => !known.has(message.id));
+    state.networkLog.messages = fetched.concat(state.networkLog.messages);
+    state.networkLog.loaded = true;
+    renderNetworkLog(true);
 }
 
 async function openChannelAt(channelId, messageId) {
@@ -884,14 +1015,10 @@ async function openNetworkPage(networkId) {
     if (!network) return;
     closeMentions();
     state.networkPageId = networkId;
-    els.networkViewTitle.textContent = network.name;
+    els.networkView.setAttribute("aria-label", network.name);
     showMainPage(els.networkView);
     renderNetworks();
-    renderNetworkLog(true);
-    if (!state.networkChannels.has(networkId)) {
-        await ensureNetworkChannels(networkId);
-        renderNetworkLog(true);
-    }
+    await loadNetworkLog(networkId);
 }
 
 const networkChannelLoads = new Map();
@@ -917,6 +1044,8 @@ function showMainPage(page) {
 function closeNetworkPage() {
     if (state.networkPageId == null) return;
     state.networkPageId = null;
+    state.networkLog = { networkId: null, generation: state.networkLog.generation + 1, loaded: false, messages: [] };
+    els.networkLogPane.textContent = "";
     showMainPage(null);
     renderNetworks();
 }
@@ -929,7 +1058,7 @@ function openNetworkFromSidebar(networkId) {
 
 function appendAllLogEntry(entry) {
     appendNetworkLogEntry(entry);
-    if (!els.allLogList || excludedFromAllLog(entry)) return;
+    if (!els.allLogList || !isShownEntry(entry) || excludedFromAllLog(entry)) return;
     appendFeedRow(els.allLogList, createAllLogRow(entry));
 }
 
@@ -1136,6 +1265,7 @@ function prependMessageRows(messages) {
     const fragment = document.createDocumentFragment();
     let lastDate = "";
     for (const message of messages) {
+        if (!isShownEntry(message)) continue;
         const key = dateKey(message.timestamp);
         if (key && key !== lastDate) {
             fragment.append(createDateSeparator(message.timestamp));
@@ -1143,6 +1273,7 @@ function prependMessageRows(messages) {
         }
         fragment.append(createMessageRow(message));
     }
+    if (!fragment.firstChild) return;
     const first = pane.firstElementChild;
     if (first && first.classList.contains("date-separator") && first.dataset.dateKey === lastDate) first.remove();
     pane.prepend(fragment);
@@ -1338,6 +1469,30 @@ if (els.copyTimestampToggle) {
         localStorage.setItem("irc_copy_include_timestamp", String(state.copyIncludeTimestamp));
     });
 }
+
+function setHiddenLogTypes(hidden) {
+    state.hiddenLogTypes = hidden;
+    localStorage.setItem(LOG_TYPES_KEY, JSON.stringify(Array.from(hidden)));
+    renderLogTypeToggles();
+    rerenderMessages();
+    renderAllLog();
+    renderNetworkLog();
+}
+
+function renderLogTypeToggles() {
+    for (const input of els.logTypeToggles) input.checked = !state.hiddenLogTypes.has(input.dataset.logType);
+}
+
+for (const input of els.logTypeToggles) {
+    input.addEventListener("change", () => {
+        const hidden = new Set(state.hiddenLogTypes);
+        if (input.checked) hidden.delete(input.dataset.logType);
+        else hidden.add(input.dataset.logType);
+        setHiddenLogTypes(hidden);
+    });
+}
+if (els.logTypesAllOff) els.logTypesAllOff.addEventListener("click", () => setHiddenLogTypes(new Set(HIDABLE_LOG_TYPES)));
+if (els.logTypesAllOn) els.logTypesAllOn.addEventListener("click", () => setHiddenLogTypes(new Set()));
 
 els.networkForm.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -2042,6 +2197,7 @@ function renderTokenState() {
     if (els.settingsGrid) els.settingsGrid.hidden = !hasToken;
     if (els.settingsLocked) els.settingsLocked.hidden = hasToken;
     if (els.copyTimestampToggle) els.copyTimestampToggle.checked = state.copyIncludeTimestamp;
+    renderLogTypeToggles();
     if (els.tokenSave) els.tokenSave.checked = saved;
 }
 
@@ -2380,11 +2536,14 @@ function togglePopover(name) {
 }
 
 function channelMenuItems(channel) {
+    const index = state.channels.indexOf(channel);
     return [
         { label: "Show in All channels", checked: !channel.exclude_from_all_logs, run: () => setExcludedFromAllLog(channel, !channel.exclude_from_all_logs) },
+        index > 0 && { label: "Move up", keepOpen: true, run: () => moveChannel(channel, -1) },
+        index >= 0 && index < state.channels.length - 1 && { label: "Move down", keepOpen: true, run: () => moveChannel(channel, 1) },
         { label: "Copy link", run: () => copyChannelLink(channel) },
         { label: `Leave ${channel.name}`, run: () => leaveChannel(channel) },
-    ];
+    ].filter(Boolean);
 }
 
 function renderChannelMenu() {
@@ -2408,7 +2567,7 @@ function renderChannelMenu() {
             button.setAttribute("aria-checked", String(entry.checked));
         }
         button.addEventListener("click", () => {
-            setPopover(null);
+            if (!entry.keepOpen) setPopover(null);
             Promise.resolve(entry.run()).catch((error) => showSendError(sendErrorText(error)));
         });
         item.append(button);
@@ -2423,8 +2582,35 @@ async function setExcludedFromAllLog(channel, excluded) {
     });
     channel.exclude_from_all_logs = Boolean(payload.data.channel.exclude_from_all_logs);
     renderAllLog();
-    renderNetworkLog();
+    if (state.networkPageId === channel.network_id) await loadNetworkLog(channel.network_id);
     showToast(channel.exclude_from_all_logs ? `${channel.name} hidden from All channels` : `${channel.name} shown in All channels`);
+}
+
+let channelMoveInFlight = false;
+
+async function moveChannel(channel, offset) {
+    const from = state.channels.indexOf(channel);
+    const to = from + offset;
+    if (channelMoveInFlight || from < 0 || to < 0 || to >= state.channels.length) return;
+    const order = state.channels.slice();
+    order.splice(from, 1);
+    order.splice(to, 0, channel);
+    channelMoveInFlight = true;
+    try {
+        await api(`/api/networks/${channel.network_id}/channel-order`, {
+            method: "PUT",
+            body: JSON.stringify({ channel_ids: order.map((item) => item.id) }),
+        });
+    } finally {
+        channelMoveInFlight = false;
+    }
+    if (!state.channels.includes(channel)) return;
+    state.channels = order.filter((item) => state.channels.includes(item));
+    state.networkChannels.set(channel.network_id, state.channels);
+    renderChannels();
+    const label = offset < 0 ? "Move up" : "Move down";
+    const again = Array.from(els.channelMenuItems.querySelectorAll("button")).find((button) => button.textContent === label);
+    if (again) again.focus();
 }
 
 async function copyChannelLink(channel) {
